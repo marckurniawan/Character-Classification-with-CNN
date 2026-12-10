@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Kenali satu karakter tulisan tangan dari file gambar atau papan tulis.">
+    <title>Klasifikasi karakter tulisan tangan</title>
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <h1>Klasifikasi karakter tulisan tangan</h1>
+        <p>Unggah gambar atau tulis satu huruf atau angka di papan tulis. Prediksi diproses langsung di browser.</p>
+      </header>
+
+      <div class="workspace">
+        <section class="card" aria-labelledby="image-heading">
+          <h2 id="image-heading">Gambar masukan</h2>
+          <label for="image-file">Pilih file gambar</label>
+          <input id="image-file" type="file" accept="image/*,.img" disabled>
+          <div class="preview">
+            <p id="placeholder">Pratinjau gambar akan muncul di sini.</p>
+            <div id="crop-stage" class="crop-stage" role="group" tabindex="0" aria-label="Pilih area gambar" aria-describedby="crop-help" hidden>
+              <img id="preview" alt="Pratinjau karakter yang dipilih" draggable="false">
+              <div id="crop-box" class="crop-box" aria-hidden="true" hidden></div>
+            </div>
+          </div>
+          <div id="crop-controls" hidden>
+            <p id="crop-help">Tarik kotak pada gambar untuk memilih area. Dengan keyboard, gunakan tombol panah untuk memilih dan menggeser, atau Shift + panah untuk mengubah ukuran.</p>
+            <div class="input-actions">
+              <button id="predict-crop" type="button" disabled>Prediksi area</button>
+              <button id="reset-crop" type="button" disabled>Gunakan seluruh gambar</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="whiteboard-heading">
+          <h2 id="whiteboard-heading">Papan tulis</h2>
+          <p id="whiteboard-help">Tulis satu karakter dengan menahan dan menggeser mouse.</p>
+          <div class="whiteboard-surface">
+            <canvas id="whiteboard" width="384" height="256" role="img" aria-label="Area untuk menulis karakter" aria-describedby="whiteboard-help">
+              Browser ini tidak mendukung papan tulis.
+            </canvas>
+          </div>
+          <div class="input-actions">
+            <button id="predict-drawing" type="button" disabled>Prediksi tulisan</button>
+            <button id="clear-drawing" type="button" disabled>Hapus tulisan</button>
+          </div>
+        </section>
+
+        <section class="card result-card" aria-labelledby="result-heading">
+          <h2 id="result-heading">Hasil prediksi</h2>
+          <p id="status" role="status">Memuat model…</p>
+          <button id="retry" type="button" hidden>Coba lagi</button>
+          <div id="result" hidden>
+            <p id="result-source"></p>
+            <div class="prediction">
+              <span id="character" class="character"></span>
+              <div>
+                <p class="prediction-label">Prediksi teratas</p>
+                <p id="character-type"></p>
+              </div>
+            </div>
+            <h3>Tiga skor tertinggi</h3>
+            <ol id="scores"></ol>
+          </div>
+        </section>
+      </div>
+      <noscript>Aktifkan JavaScript untuk menjalankan prediksi.</noscript>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
