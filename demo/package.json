@@ -1,0 +1,17 @@
+{
+  "name": "character-classification-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --base=./",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "4.22.0",
+    "buffer": "6.0.3",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "vite": "7.3.1"
+  }
+}
