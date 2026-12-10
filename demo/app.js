@@ -1,6 +1,7 @@
 import * as tf from "@tensorflow/tfjs";
 import { createCropSelector, cropBounds } from "./crop.js";
 import { decodeGrayscale, hasPngSignature } from "./png.js";
+import { createWhiteboard } from "./whiteboard.js";
 import "./style.css";
 
 const input = document.querySelector("#image-file");
@@ -16,6 +17,9 @@ const result = document.querySelector("#result");
 const character = document.querySelector("#character");
 const characterType = document.querySelector("#character-type");
 const scores = document.querySelector("#scores");
+const resultSource = document.querySelector("#result-source");
+const predictDrawing = document.querySelector("#predict-drawing");
+const clearDrawing = document.querySelector("#clear-drawing");
 
 const assetUrl = new URL("./model/", document.baseURI);
 const percent = new Intl.NumberFormat("id-ID", {
@@ -29,9 +33,24 @@ let labels;
 let previewUrl;
 let loadedImage;
 let selectedArea;
+let displayedSource;
+let modelReady = false;
+let busy = false;
+let hasDrawing = false;
+const whiteboard = createWhiteboard(document.querySelector("#whiteboard"), (hasInk) => {
+  hasDrawing = hasInk;
+  updateControls(busy);
+  if (displayedSource === "drawing" && !busy) {
+    result.hidden = true;
+    displayedSource = undefined;
+    status.textContent = hasInk
+      ? "Tulisan berubah. Klik Prediksi tulisan untuk memperbarui hasil."
+      : "Papan tulis kosong.";
+  }
+});
 const cropSelector = createCropSelector(cropStage, document.querySelector("#crop-box"), (area) => {
   selectedArea = area;
-  updateCropButtons(false);
+  updateControls(false);
   result.hidden = true;
   status.textContent = "Area dipilih. Klik Prediksi area untuk melihat hasil.";
 });
@@ -49,8 +68,9 @@ async function loadModel() {
       model.dispose();
       throw new Error("Jumlah label tidak cocok dengan keluaran model.");
     }
-    input.disabled = false;
-    status.textContent = "Pilih gambar untuk melihat prediksi.";
+    modelReady = true;
+    updateControls(false);
+    status.textContent = "Unggah gambar atau tulis karakter untuk melihat prediksi.";
   } catch (error) {
     console.error(error);
     status.textContent = "Model gagal dimuat.";
@@ -95,7 +115,7 @@ function labelType(label) {
   return label === label.toUpperCase() ? "Huruf kapital" : "Huruf kecil";
 }
 
-function showResult(probabilities, area) {
+function showResult(probabilities, source, area) {
   const ranked = Array.from(probabilities, (score, index) => ({
     label: labels[index],
     score,
@@ -116,63 +136,80 @@ function showResult(probabilities, area) {
     item.append(row);
     return item;
   }));
+  displayedSource = source;
+  resultSource.textContent = source === "drawing" ? "Dari papan tulis" : "Dari file gambar";
   result.hidden = false;
-  status.textContent = area ? "Prediksi area selesai." : "Prediksi selesai.";
+  status.textContent = source === "drawing"
+    ? "Prediksi tulisan selesai."
+    : area ? "Prediksi area selesai." : "Prediksi selesai.";
 }
 
-function updateCropButtons(busy) {
+function updateControls(isBusy) {
+  busy = isBusy;
+  input.disabled = busy || !modelReady;
   cropStage.setAttribute("aria-disabled", String(busy));
   predictCrop.disabled = busy || !selectedArea;
   resetCrop.disabled = busy || !selectedArea;
+  predictDrawing.disabled = busy || !modelReady || !hasDrawing;
+  clearDrawing.disabled = busy || !hasDrawing;
+  whiteboard.setDisabled(busy);
 }
 
-async function predictImage(area) {
+async function predictImages(images, { area, source = "file" } = {}) {
   result.hidden = true;
-  input.disabled = true;
-  updateCropButtons(true);
+  displayedSource = undefined;
+  updateControls(true);
   status.textContent = "Memprediksi karakter…";
 
   try {
     await tf.nextFrame();
-    const { pixels, width, height } = loadedImage;
     const output = tf.tidy(() => {
-      let grayscale = tf.tensor3d(pixels, [height, width, 1]);
-      if (area) {
-        const bounds = cropBounds(area, width, height);
-        grayscale = grayscale.slice([bounds.y, bounds.x, 0], [bounds.height, bounds.width, 1]);
-      }
-      // The half-pixel centers match tf.image.resize in src/data.py.
-      const resized = tf.image.resizeBilinear(grayscale, [64, 64], false, true);
-      return model.predict(resized.expandDims(0));
+      const resizedImages = images.map(({ pixels, width, height }) => {
+        let grayscale = tf.tensor3d(pixels, [height, width, 1]);
+        if (area) {
+          const bounds = cropBounds(area, width, height);
+          grayscale = grayscale.slice([bounds.y, bounds.x, 0], [bounds.height, bounds.width, 1]);
+        }
+        // The half-pixel centers match tf.image.resize in src/data.py.
+        return tf.image.resizeBilinear(grayscale, [64, 64], false, true);
+      });
+      return model.predict(tf.stack(resizedImages)).mean(0);
     });
     try {
-      showResult(await output.data(), area);
+      showResult(await output.data(), source, area);
     } finally {
       output.dispose();
     }
   } catch (error) {
     console.error(error);
     status.textContent = "Prediksi gagal. Coba lagi atau pilih gambar lain.";
-    input.value = "";
+    if (source === "file") input.value = "";
   } finally {
-    input.disabled = false;
-    updateCropButtons(false);
+    updateControls(false);
   }
 }
 
-predictCrop.addEventListener("click", () => predictImage(selectedArea));
+predictDrawing.addEventListener("click", () => {
+  const images = whiteboard.read();
+  if (images.length) predictImages(images, { source: "drawing" });
+});
+
+clearDrawing.addEventListener("click", () => whiteboard.clear());
+
+predictCrop.addEventListener("click", () => predictImages([loadedImage], { area: selectedArea }));
 resetCrop.addEventListener("click", () => {
   selectedArea = undefined;
   cropSelector.clear();
-  predictImage();
+  predictImages([loadedImage]);
 });
 
 input.addEventListener("change", async () => {
   const file = input.files[0];
   if (!file) return;
 
-  input.disabled = true;
+  updateControls(true);
   result.hidden = true;
+  displayedSource = undefined;
   clearPreview();
   status.textContent = "Membaca gambar…";
 
@@ -190,14 +227,14 @@ input.addEventListener("change", async () => {
     clearPreview();
     status.textContent = "Gambar gagal dibaca. Pilih file gambar yang valid dan didukung browser.";
     input.value = "";
-    input.disabled = false;
+    updateControls(false);
     return;
   }
 
   cropStage.hidden = false;
   cropControls.hidden = false;
   placeholder.hidden = true;
-  await predictImage();
+  await predictImages([loadedImage]);
 });
 
 retry.addEventListener("click", loadModel);

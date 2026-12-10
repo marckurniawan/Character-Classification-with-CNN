@@ -100,10 +100,31 @@ button { margin-top: .75rem; }
 }
 
 #crop-help { margin-top: .75rem; color: #505d75; font-size: .875rem; }
-.crop-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.crop-actions button { touch-action: manipulation; }
-.crop-actions button:disabled { opacity: .55; cursor: default; }
-#reset-crop { color: #263c8b; background: #fff; }
+.input-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.input-actions button { touch-action: manipulation; }
+.input-actions button:disabled { opacity: .55; cursor: default; }
+#reset-crop, #clear-drawing { color: #263c8b; background: #fff; }
+
+#whiteboard-help { color: #505d75; }
+.whiteboard-surface {
+  margin-top: 1rem;
+  border: 1px solid #aab7d2;
+  border-radius: .65rem;
+  overflow: hidden;
+}
+
+#whiteboard {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#whiteboard[aria-disabled="true"] { cursor: wait; }
+.result-card { grid-column: 1 / -1; }
+#result-source { margin: .5rem 0 .65rem; color: #505d75; font-size: .875rem; }
 
 .prediction { display: flex; gap: 1rem; align-items: center; }
 .character {
