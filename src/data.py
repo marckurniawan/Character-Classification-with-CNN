@@ -4,7 +4,10 @@ from pathlib import Path, PurePosixPath
 import numpy as np
 import pandas as pd
 import tensorflow as tf
+from PIL import Image
 from sklearn.model_selection import train_test_split
+
+from src.preprocess import IMAGE_SIZE, normalize, paper_and_ink
 
 
 # Constants
@@ -140,29 +143,38 @@ def split_dataset(
     return x_train, x_val, x_test, y_train, y_val, y_test
 
 
-def decode_and_resize(
-    image_path: tf.Tensor,
-    label: tf.Tensor,
-) -> tuple[tf.Tensor, tf.Tensor]:
-    """Read a PNG, convert it to grayscale, resize, and normalize to [0, 1]."""
-    image_bytes = tf.io.read_file(image_path)
+def load_normalized_images(image_paths: np.ndarray) -> np.ndarray:
+    """Load PNGs and apply the same normalisation that inference uses -> (N, 64, 64, 1)."""
+    images = np.ones((len(image_paths), IMAGE_SIZE, IMAGE_SIZE, 1), dtype=np.float32)
 
-    image = tf.io.decode_png(
-        image_bytes,
-        channels=1,
-    )
+    for index, path in enumerate(image_paths):
+        with Image.open(path) as image:
+            page = paper_and_ink(np.asarray(image.convert("RGBA")))
 
-    image = tf.image.convert_image_dtype(
-        image,
-        tf.float32,
-    )
+        normalized = normalize(page)
 
-    image = tf.image.resize(
-        image,
-        [64, 64],
-    )
+        if normalized is None:
+            raise ValueError(f"No ink found in {path}")
 
-    return image, label
+        images[index, :, :, 0] = normalized
+
+    return images
+
+
+def random_stroke_width(image: tf.Tensor, label: tf.Tensor):
+    """Randomly thin or thicken the pen stroke (ink is dark, paper is 1.0).
+
+    Real users draw with very different pen widths; the dataset has one.
+    """
+    batch = image[tf.newaxis]
+    variants = [
+        lambda: image,
+        lambda: tf.nn.max_pool2d(batch, 3, 1, "SAME")[0],    # thinner
+        lambda: tf.nn.max_pool2d(batch, 5, 1, "SAME")[0],    # much thinner
+        lambda: -tf.nn.max_pool2d(-batch, 3, 1, "SAME")[0],  # thicker
+    ]
+    choice = tf.random.uniform([], 0, len(variants), dtype=tf.int32)
+    return tf.switch_case(choice, variants), label
 
 
 def make_dataset(
@@ -171,22 +183,16 @@ def make_dataset(
     batch_size: int,
     training: bool = False,
 ) -> tf.data.Dataset:
-    dataset = tf.data.Dataset.from_tensor_slices(
-        (image_paths, labels)
-    )
+    images = load_normalized_images(image_paths)
 
-    dataset = dataset.map(
-        decode_and_resize,
-        num_parallel_calls=AUTOTUNE,
-    )
-
-    dataset = dataset.cache()
+    dataset = tf.data.Dataset.from_tensor_slices((images, labels))
 
     if training:
         dataset = dataset.shuffle(
-            buffer_size=min(len(image_paths), 512),
+            buffer_size=len(image_paths),
             seed=42,
             reshuffle_each_iteration=True,
         )
+        dataset = dataset.map(random_stroke_width, num_parallel_calls=AUTOTUNE)
 
     return dataset.batch(batch_size).prefetch(AUTOTUNE)

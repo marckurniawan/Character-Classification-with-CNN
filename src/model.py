@@ -4,13 +4,15 @@ from tensorflow.keras import layers, regularizers
 
 
 def build_model(number_of_classes: int) -> keras.Model:
-    """Build a compact CNN with modest augmentation for the small dataset."""
+    """Build a compact CNN with scale/shift/rotation augmentation for the small dataset."""
+    # Inputs are already cropped/centred by src.preprocess, so augmentation only
+    # needs to cover how much a real user's drawing differs from that normal form.
+    # White fill (paper) instead of "nearest" so shifted/zoomed images stay clean.
     augmentation = keras.Sequential(
         [
-            # No horizontal/vertical flipping: it can change the identity of characters.
-            layers.RandomRotation(0.035, fill_mode="nearest"),
-            layers.RandomTranslation(0.05, 0.05, fill_mode="nearest"),
-            layers.RandomZoom(0.08, fill_mode="nearest"),
+            layers.RandomRotation(0.05, fill_mode="constant", fill_value=1.0),
+            layers.RandomTranslation(0.08, 0.08, fill_mode="constant", fill_value=1.0),
+            layers.RandomZoom((-0.25, 0.25), fill_mode="constant", fill_value=1.0),
         ],
         name="data_augmentation",
     )

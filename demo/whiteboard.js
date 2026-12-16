@@ -1,3 +1,30 @@
+// Training images have a thick pen (stroke is ~15-25% of the glyph height). The
+// canvas brush is a fixed 9 px, so a large glyph gets a relatively thin stroke
+// that the model reads as "almost empty" and answers 'i'. Thicken the ink so
+// the stroke is at least this fraction of the glyph size.
+const TARGET_STROKE_RATIO = 0.16;
+
+function thickenInk(data, width, left, top, inkWidth, inkHeight, radius) {
+  const outWidth = inkWidth + 2 * radius;
+  const outHeight = inkHeight + 2 * radius;
+  const halfWidths = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    halfWidths.push(Math.floor(Math.sqrt(radius * radius - dy * dy)));
+  }
+  const dark = new Uint8Array(outWidth * outHeight);
+  for (let y = 0; y < inkHeight; y++) {
+    for (let x = 0; x < inkWidth; x++) {
+      if (data[((top + y) * width + left + x) * 4] >= 250) continue;
+      for (let dy = -radius; dy <= radius; dy++) {
+        const row = (y + radius + dy) * outWidth + x + radius;
+        const reach = halfWidths[dy + radius];
+        dark.fill(1, row - reach, row + reach + 1);
+      }
+    }
+  }
+  return { dark, outWidth, outHeight };
+}
+
 function prepareDrawing(context, width, height) {
   const { data } = context.getImageData(0, 0, width, height);
   let left = width;
@@ -17,20 +44,32 @@ function prepareDrawing(context, width, height) {
 
   const inkWidth = right - left + 1;
   const inkHeight = bottom - top + 1;
+  const radius = Math.round(
+    (TARGET_STROKE_RATIO * Math.max(inkWidth, inkHeight) - context.lineWidth) / 2,
+  );
+  const thick = radius >= 1
+    ? thickenInk(data, width, left, top, inkWidth, inkHeight, radius)
+    : null;
+  const glyphWidth = thick ? thick.outWidth : inkWidth;
+  const glyphHeight = thick ? thick.outHeight : inkHeight;
   // Match the 4:3 dataset canvas and leave white space around the glyph.
   // Two scales chosen on the validation split reduce sensitivity to glyph size.
   const canvasAspect = 4 / 3;
   const scales = [0.40, 0.44];
   return scales.map((scale) => {
-    const frameHeight = Math.ceil(Math.max(inkWidth / canvasAspect, inkHeight) / scale);
+    const frameHeight = Math.ceil(Math.max(glyphWidth / canvasAspect, glyphHeight) / scale);
     const frameWidth = Math.ceil(frameHeight * canvasAspect);
-    const offsetX = Math.floor((frameWidth - inkWidth) / 2);
-    const offsetY = Math.floor((frameHeight - inkHeight) / 2);
+    const offsetX = Math.floor((frameWidth - glyphWidth) / 2);
+    const offsetY = Math.floor((frameHeight - glyphHeight) / 2);
     const pixels = new Float32Array(frameWidth * frameHeight).fill(1);
-    for (let y = 0; y < inkHeight; y++) {
-      for (let x = 0; x < inkWidth; x++) {
-        const source = ((top + y) * width + left + x) * 4;
-        pixels[(offsetY + y) * frameWidth + offsetX + x] = data[source] / 255;
+    for (let y = 0; y < glyphHeight; y++) {
+      for (let x = 0; x < glyphWidth; x++) {
+        const target = (offsetY + y) * frameWidth + offsetX + x;
+        if (thick) {
+          if (thick.dark[y * glyphWidth + x]) pixels[target] = 0;
+        } else {
+          pixels[target] = data[((top + y) * width + left + x) * 4] / 255;
+        }
       }
     }
     return { pixels, width: frameWidth, height: frameHeight };
